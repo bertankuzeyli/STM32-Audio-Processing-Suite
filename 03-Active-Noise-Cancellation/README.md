@@ -6,9 +6,9 @@ The firmware learns the loudspeaker → microphone path with white noise and the
 **Measured on the bench (23 Nov 2026): a 400 Hz tone at −38.3 dBFS is reduced by 17–18 dB, down to 2.6 dB above the room
 noise floor.** Convergence takes 0.2–0.3 s.
 
-![Bench overview](docs/images/01_bench_overview.jpg)
+![ANC Tuning Panel — simulation mode](docs/images/panel_simulation.png)
 
-*Placeholder; a photo of the real setup will follow.*
+*Browser tuning panel running the firmware's `anc_core.c` engine in simulation mode (simulated data; real bench photos are tracked in [Hardware](#hardware)).*
 
 - [Results](#results)
 - [Repeat the tests](#repeat-the-tests)
@@ -186,17 +186,23 @@ board so far.
 ## How it works
 
 ```
-        noise d(n)
-            │
-            ▼
- mic ──► e(n) ──►(+)──► x̂(n) ──► DC blocker ──► W ──► limiter ──► y(n) ──► TX FIFO ──► DAC ──► loudspeaker
-                  ▲ −                            ▲                  │                               │
-                  └────────────── Ŝ ◄────────────┼──────────────────┘                               │
-                                                 │                                                  │
-                              NLMS:  W ← γW − μ·e(n)·x′(n)/P,   x′ = Ŝ * x̂                           │
-            ▲                                                                                       │
-            └──────────────────────────── real acoustic path S ◄────────────────────────────────────┘
+noise d(n)
+    │
+    ▼
+   (+) ──► mic ──► e(n) ──┬──► (+) ──► DC blocker ──┬──► W ──► limiter ──┬──► TX FIFO ──► DAC ──► loudspeaker
+    ▲                     │     ▲ −                 │    ▲               │ y(n)                        │
+    │                     │     └──────── Ŝ ◄───────┼────┼───────────────┘                             │
+    │                     │                         ▼    │                                             │
+    │                     │                         Ŝ    │ update                                      │
+    │                     │                         ▼    │                                             │
+    │                     └──────────────────────► NLMS ─┘                                             │
+    │                                                                                                  │
+    └─────────────────────────────── real acoustic path S ◄────────────────────────────────────────────┘
 ```
+
+- **Noise estimate:** `x̂(n)` = DC blocker applied to `e(n) − (Ŝ * y)(n)`
+- **Filtered reference:** `x′(n) = (Ŝ * x̂)(n)`
+- **NLMS update:** `W ← γ · (W − μ · e(n) · x′ / P)`, with leakage `γ` and `P` = average power of `x′` × normalisation length
 
 There is only one microphone, so the reference signal is computed: subtracting the loudspeaker's own share
 (`Ŝ * y`) from the microphone signal leaves an estimate of the noise, `x̂`. This is Internal Model Control (IMC).
@@ -241,13 +247,13 @@ the output scaling and a leakage that erased the filter within 4 ms. The FFT sta
 | Mic SD (I2S1) | PA6 | | DAC SD (I2S3) | PB2 |
 | Serial TX/RX (USART3, ST-Link) | PD8 / PD9 | | DAC MCLK (I2S3) | PC7 |
 
-| Board and wiring | Microphone |
+| Bench overview | Board and wiring |
 |---|---|
-| ![Board and wiring](docs/images/02_board_wiring.jpg) | ![Microphone](docs/images/03_microphone.jpg) |
-| **DAC and amplifier** | **Loudspeaker to microphone distance** |
-| ![DAC and amplifier](docs/images/04_dac_amplifier.jpg) | ![Distance](docs/images/05_speaker_mic_distance.jpg) |
-| **Noise source** | |
-| ![Noise source](docs/images/06_noise_source.jpg) | |
+| ![Bench overview](docs/images/01_bench_overview.jpg) | ![Board and wiring](docs/images/02_board_wiring.jpg) |
+| **Microphone** | **DAC and amplifier** |
+| ![Microphone](docs/images/03_microphone.jpg) | ![DAC and amplifier](docs/images/04_dac_amplifier.jpg) |
+| **Loudspeaker to microphone distance** | **Noise source** |
+| ![Distance](docs/images/05_speaker_mic_distance.jpg) | ![Noise source](docs/images/06_noise_source.jpg) |
 
 *Placeholders. To add a real photo, overwrite the file with the same name; see [docs/images](docs/images/README.md).*
 

@@ -1,0 +1,34 @@
+name: ANC Host & Panel Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify-anc:
+    name: Host Repeatability & Panel Acceptance Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 03-Active-Noise-Cancellation
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python3 -m pip install --upgrade pip pyserial
+
+      - name: Run bit-exact host repeatability suite
+        run: python3 Measurements/repeatability.py host
+
+      - name: Run panel & fake-board protocol acceptance tests
+        run: python3 Panel/tests/test_panel.py

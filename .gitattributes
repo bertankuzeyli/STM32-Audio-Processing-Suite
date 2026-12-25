@@ -1,0 +1,5 @@
+# Mark vendored STMicroelectronics HAL and CMSIS libraries so GitHub language stats
+# and PR diffs reflect the actual DSP firmware and Python/JS tuning panel code.
+*/Drivers/** linguist-vendored
+*/Middlewares/** linguist-vendored
+*/*.ioc linguist-generated

@@ -436,8 +436,8 @@ This project is licensed under the MIT License - see the [LICENSE](../LICENSE) f
 ## 📧 Support
 
 For questions or issues:
-- Open an issue in the [main repository](https://github.com/YourUsername/STM32-Audio-Processing-Suite/issues)
-- Contact: [Your Email]
+- Open an issue in the [main repository](https://github.com/bertankuzeyli/STM32-Audio-Processing-Suite/issues)
+- Contact: `bertankuzeyli@gmail.com`
 
 ---
 

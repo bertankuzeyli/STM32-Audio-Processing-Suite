@@ -8,6 +8,10 @@
 **/Debug/
 **/Release/
 **/Build/
+**/build/
+**/__pycache__/
+*.pyc
+03-Active-Noise-Cancellation/Measurements/results/
 
 # ============================================================================
 # Object and Binary Files
