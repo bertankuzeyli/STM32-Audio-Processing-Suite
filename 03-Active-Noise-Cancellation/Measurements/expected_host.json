@@ -1,0 +1,53 @@
+{
+ "note": "Host simulation with default parameters. Written by: repeatability.py host --update",
+ "results": {
+  "60": {
+   "supp_db": 8.67917916,
+   "peak_gain_db": 0,
+   "s_energy": 6.8982234,
+   "peak_tap": 144
+  },
+  "80": {
+   "supp_db": 12.7144373,
+   "peak_gain_db": 0,
+   "s_energy": 6.86144543,
+   "peak_tap": 144
+  },
+  "120": {
+   "supp_db": 22.6223387,
+   "peak_gain_db": 0,
+   "s_energy": 6.84221077,
+   "peak_tap": 144
+  },
+  "200": {
+   "supp_db": 28.3633183,
+   "peak_gain_db": 0,
+   "s_energy": 6.82456779,
+   "peak_tap": 144
+  },
+  "400": {
+   "supp_db": 33.4978844,
+   "peak_gain_db": 0,
+   "s_energy": 6.85416269,
+   "peak_tap": 144
+  },
+  "800": {
+   "supp_db": 35.0016122,
+   "peak_gain_db": 0,
+   "s_energy": 6.84074736,
+   "peak_tap": 144
+  },
+  "1500": {
+   "supp_db": 34.8544222,
+   "peak_gain_db": 0,
+   "s_energy": 6.82868624,
+   "peak_tap": 144
+  },
+  "3000": {
+   "supp_db": 34.1689686,
+   "peak_gain_db": 0,
+   "s_energy": 6.971766,
+   "peak_tap": 144
+  }
+ }
+}

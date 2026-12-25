@@ -1,0 +1,43 @@
+{
+ "version": 1,
+ "saved": "2026-11-23 21:17:18",
+ "note": "Acoustic bench setup of 23 Nov 2026 (~400 Hz tone), see README.md. Only valid for that loudspeaker/microphone placement.",
+ "params": {
+  "anc_step": 0.007,
+  "anc_leak": 0.999995,
+  "anc_len": 64,
+  "holdoff": 3400,
+  "out_limit": 0.07,
+  "coeff_clamp": 2,
+  "soft_start": 72000,
+  "power_beta": 0.001,
+  "power_eps": 1e-09,
+  "sec_len": 384,
+  "sec_step": 0.1,
+  "calib_vol": 0.02,
+  "calib_dur": 144000,
+  "gear_decay": 50,
+  "mic_gain": 4,
+  "sec_min_e": 1e-06,
+  "warmup": 48000
+ },
+ "scenario": {
+  "tone_hz": 200,
+  "tone_amp": 0.2,
+  "bb_amp": 0.004,
+  "delay": 80,
+  "secs": 10,
+  "nb_bw": 0,
+  "h2": 0,
+  "spk_f0": 0,
+  "rev_level": 0,
+  "chg_gain": 1,
+  "chg_delay": 0
+ },
+ "selftest": {
+  "st_hz": 200,
+  "st_amp": 0.2,
+  "st_noise": 0.004,
+  "st_delay": 80
+ }
+}

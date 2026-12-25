@@ -4,47 +4,45 @@
 
 #include "anc_dsp_utils.h"
 
-// --- Özel Değişkenler (Sadece bu dosya kullanır) ---
+// --- Private variables (used only in this file) ---
 static float32_t dc_offset = 0.0f;
-static float32_t temp_buffer[BLOCK_SIZE] __attribute__((aligned(4))); // Normalizasyon için geçici alan
+static float32_t temp_buffer[BLOCK_SIZE] __attribute__((aligned(4))); // scratch space for normalisation
 
-// --- Başlatma Fonksiyonu ---
+// --- Initialisation ---
 void ANC_DSP_Init(void)
 {
     dc_offset = 0.0f;
-    // Temp buffer'ı temizlemeye gerek yok, her tur üzerine yazılıyor.
+    // temp_buffer needs no clearing; it is overwritten every time.
 }
 
-// --- 1. I2S (Int32) -> Float Dönüşümü ---
+// --- 1. I2S (int32) -> float ---
 __attribute__((optimize("O3")))
 void i2s_to_float(int32_t* i2s_data, float32_t* float_data, uint32_t num_samples)
 {
     for (uint32_t i = 0; i < num_samples; i++)
     {
-        int32_t raw = i2s_data[i * 2]; // Sol kanal
-        raw = raw >> 8;                // 24-bit hizalama
+        int32_t raw = i2s_data[i * 2]; // left channel
+        raw = raw >> 8;                // 24-bit alignment
         float_data[i] = (float32_t)raw * INV_MAX_24BIT;
     }
 }
 
-// --- 2. Float -> I2S (Stereo) Dönüşümü ---
+// --- 2. Float -> I2S (stereo) ---
+// Scaling + overflow protection live in float_to_i2s_sample() (anc_dsp_utils.h).
 __attribute__((optimize("O3")))
 void float_to_i2s_stereo(float32_t* float_data, int32_t* i2s_data, uint32_t num_samples)
 {
-    const float32_t SCALE_FACTOR = 8388608.0f;
-
     for (uint32_t i = 0; i < num_samples; i++)
     {
-        int32_t val = (int32_t)(float_data[i] * SCALE_FACTOR);
-        int32_t formatted_sample = val << 8;
+        int32_t formatted_sample = float_to_i2s_sample(float_data[i]);
 
-        // Mono sesi iki kanala kopyala
+        // Copy the mono signal to both channels
         i2s_data[i * 2]     = formatted_sample;
         i2s_data[i * 2 + 1] = formatted_sample;
     }
 }
 
-// --- 3. DC Offset Temizleme ---
+// --- 3. DC offset removal ---
 __attribute__((optimize("O3")))
 void remove_dc_offset(float32_t* data, uint32_t num_samples)
 {
@@ -54,7 +52,7 @@ void remove_dc_offset(float32_t* data, uint32_t num_samples)
     arm_offset_f32(data, -dc_offset, data, num_samples);
 }
 
-// --- 4. Normalizasyon (Ses Yükseltme) ---
+// --- 4. Normalisation (gain) ---
 __attribute__((optimize("O3")))
 void normalize_audio(float32_t* input, float32_t* output, uint32_t num_samples)
 {

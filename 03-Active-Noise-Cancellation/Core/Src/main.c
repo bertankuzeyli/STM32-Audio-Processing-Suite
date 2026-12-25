@@ -1,8 +1,7 @@
 /* USER CODE BEGIN Header */
 /**
  * @file           : main.c
- * @brief          : Audio Processing (Mic -> USB & DAC) + FFT Frequency Detection
- * Version: 2.0 (Intelligence Module Added - Modular)
+ * @brief          : Single-microphone feedback ANC (I2S mic -> IMC/NLMS -> I2S DAC)
  ******************************************************************************
  */
 /* USER CODE END Header */
@@ -15,13 +14,15 @@
 #include "usbd_cdc_if.h"
 #include "arm_math.h"
 #include <math.h>
-#include <stdio.h> // printf için gerekli
+#include <stdio.h> // printf
 
-// --- MODÜLER HEADER DOSYALARI ---
+// --- MODULE HEADERS ---
+// The reference signal is computed from the microphone signal (feedback ANC /
+// IMC); there is no FFT or sine synthesiser.
 #include "anc_config.h"
 #include "anc_dsp_utils.h"
-#include "anc_analysis.h"
 #include "anc_core.h"
+#include "anc_cmd.h"        // serial command interface
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -30,7 +31,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-// Tüm ayarlar anc_config.h dosyasına taşındı.
+// All settings live in anc_config.h.
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -47,7 +48,7 @@ DMA_HandleTypeDef hdma_spi1_rx;
 DMA_HandleTypeDef hdma_spi3_tx;
 
 /* USER CODE BEGIN PV */
-// USB Paketi (İleride gerekirse diye kalsın)
+// USB packet (kept for later use)
 typedef struct __attribute__((packed)) {
     uint16_t sof;
     float samples[NUM_SAMPLES];
@@ -64,18 +65,48 @@ static void MX_DMA_Init(void);
 static void MX_I2S1_Init(void);
 static void MX_I2S3_Init(void);
 /* USER CODE BEGIN PFP */
-// audio_init() kaldırıldı, yerine modüler initler geldi.
+// Modular init functions are used instead of audio_init().
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* SWV (Serial Wire Viewer) ile printf kullanımı için gerekli fonksiyon */
+/* printf goes to the ST-Link virtual COM port (USART3) instead of SWV/ITM.
+ * Transmission uses an interrupt-driven ring buffer and does NOT block the
+ * audio path. Every line gets a "# " prefix (shown as log lines by the panel). */
 int _write(int file, char *ptr, int len)
 {
-  int i=0;
-  for(i=0 ; i<len ; i++)
-    ITM_SendChar((*ptr++));
-  return len;
+  (void)file;
+  return ANC_Cmd_LogWrite(ptr, len);
+}
+
+/* DWT cycle-counter check.
+ * On the Cortex-M7 the DWT registers sit behind a lock (LAR); without a debugger
+ * attached the counter may not run (CPU load would read 0 %). First test whether
+ * it counts as is, then unlock and test again. Reported by the VER command
+ * (dwt_nolar / dwt_lar). */
+/* Default 2 (I-Cache + D-Cache). With the caches off the block does NOT fit in
+ * the real-time budget (see README.md). Override with -DANC_CACHE_MODE=0/1. */
+#ifndef ANC_CACHE_MODE
+#define ANC_CACHE_MODE 2
+#endif
+uint32_t anc_ccr_at_boot = 0;   /* SCB->CCR before the caches are enabled */
+uint32_t anc_dwt_lsr     = 0;   /* DWT->LSR before unlocking */
+
+static uint8_t dwt_is_counting(void)
+{
+  uint32_t a = DWT->CYCCNT;
+  for (volatile uint32_t i = 0; i < 2000; i++) { }
+  return (DWT->CYCCNT != a) ? 1 : 0;
+}
+
+static void ANC_DWT_Check(void)
+{
+  anc_dwt_lsr            = DWT->LSR;            /* bit0: lock present, bit1: locked */
+  anc_dwt_ok_without_lar = dwt_is_counting();   /* as left by ANC_Core_Init */
+  DWT->LAR = 0xC5ACCE55;                         /* unlock */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  anc_dwt_ok_with_lar = dwt_is_counting();
 }
 /* USER CODE END 0 */
 
@@ -91,6 +122,22 @@ int main(void)
 
   /* MPU Configuration--------------------------------------------------------*/
   MPU_Config();
+
+  /* CPU caches. At 550 MHz, running from flash (3 wait states) and AXI SRAM
+   * without caches pushes the block processing time OUTSIDE the 0.67 ms budget
+   * (measured on the board, see README.md).
+   *   ANC_CACHE_MODE = 0 : off
+   *                    1 : instruction cache only
+   *                    2 : instruction + data cache
+   * With the D-Cache on, the DMA buffers need cache maintenance; this is done
+   * in the I2S callbacks below. */
+  anc_ccr_at_boot = SCB->CCR;
+#if ANC_CACHE_MODE >= 1
+  SCB_EnableICache();
+#endif
+#if ANC_CACHE_MODE >= 2
+  SCB_EnableDCache();
+#endif
 
   /* MCU Configuration--------------------------------------------------------*/
 
@@ -113,20 +160,24 @@ int main(void)
   MX_USB_DEVICE_Init();
   MX_I2S3_Init();
   /* USER CODE BEGIN 2 */
-  // --- MODÜLER SİSTEM BAŞLATMA ---
-  ANC_DSP_Init();       // Yardımcı araçları sıfırla
-  ANC_Analysis_Init();  // FFT motorunu hazırla
-  ANC_Core_Init();      // Ses motorunu ve Haritayı hazırla
+  // --- MODULE INITIALISATION ---
+  ANC_DSP_Init();       // reset the DSP helpers
+  ANC_Core_Init();      // prepare the engine, filters and TX FIFO
+                        // output OFF, engine STOPPED after boot
+  ANC_DWT_Check();      // cycle-counter lock test
 
-  // --- DMA BAŞLATMA ---
-  // Buffer adresleri artık anc_core.h üzerinden extern geliyor
+  // --- START DMA ---
+  // The buffers are declared in anc_core.h
   if (HAL_I2S_Receive_DMA(&hi2s1, (uint16_t*)i2s_rx_buffer, I2S_BUFFER_SIZE) != HAL_OK)
   {
       Error_Handler();
   }
 
-  // TX Buffer'ı güvenli bir şekilde sıfırla
+  // Clear the TX buffer
   for(int i=0; i < I2S_BUFFER_SIZE; i++) i2s_tx_buffer[i] = 0;
+#if ANC_CACHE_MODE >= 2
+  SCB_CleanDCache_by_Addr((uint32_t*)i2s_tx_buffer, sizeof(i2s_tx_buffer));   // flush
+#endif
 
   if (HAL_I2S_Transmit_DMA(&hi2s3, (uint16_t*)i2s_tx_buffer, I2S_BUFFER_SIZE) != HAL_OK)
   {
@@ -155,6 +206,9 @@ int main(void)
     Error_Handler();
   }
 
+  /* Serial command interface (USART3 interrupts), after the COM port is ready. */
+  ANC_Cmd_Init();
+
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
@@ -162,9 +216,13 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-      // --- ANA DÖNGÜ YÖNETİCİSİ ---
-      // Tüm zamanlama, kalibrasyon ve ses işleme burada yönetilir.
+      // --- MAIN LOOP ---
+      // Timing, calibration and audio processing are all handled here.
       ANC_Cycle_Handler();
+
+      // Serial commands + telemetry. Non-blocking; at most one output chunk per
+      // iteration.
+      ANC_Cmd_Poll();
   }
   /* USER CODE END 3 */
 }
@@ -373,19 +431,25 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-// --- DMA CALLBACK FONKSİYONLARI ---
-// Bu fonksiyonlar HAL kütüphanesi tarafından otomatik çağrılır.
-// anc_core.h içinde "active_buffer" extern olduğu için buradan erişilebilir.
+// --- DMA CALLBACKS ---
+// Called by the HAL. active_buffer is declared extern in anc_core.h.
+
+// ---------------- RX (microphone / I2S1) ----------------
+// active_buffer != NULL means the main loop has not finished the previous block.
+// Every dropped block shifts the RX<->TX alignment by NUM_SAMPLES and
+// invalidates the secondary-path model, so it is counted and must stay 0.
 
 void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef *hi2s)
 {
-    // Sadece Mikrofondan (RX) gelen kesmeleri takip ediyoruz
     if (hi2s->Instance == SPI1)
     {
-        if (active_buffer == NULL)
-        {
-            active_buffer = i2s_rx_buffer; // İlk Yarı
-        }
+        ANC_Cmd_OnRxBlock();                                       // time stamp
+#if ANC_CACHE_MODE >= 2
+        // The DMA just wrote this half: discard the stale copy in the CPU cache.
+        SCB_InvalidateDCache_by_Addr((uint32_t*)&i2s_rx_buffer[0], sizeof(i2s_rx_buffer) / 2);
+#endif
+        if (active_buffer == NULL) active_buffer = i2s_rx_buffer;  // first half
+        else                       dropped_block_count++;
     }
 }
 
@@ -393,11 +457,47 @@ void HAL_I2S_RxCpltCallback(I2S_HandleTypeDef *hi2s)
 {
     if (hi2s->Instance == SPI1)
     {
-        if (active_buffer == NULL)
-        {
-            // İkinci Yarı (Buffer boyutunun yarısı kadar ileri git)
-            active_buffer = &i2s_rx_buffer[I2S_BUFFER_SIZE / 2];
-        }
+        // Second half (half the buffer size further on)
+        ANC_Cmd_OnRxBlock();                                       // time stamp
+#if ANC_CACHE_MODE >= 2
+        SCB_InvalidateDCache_by_Addr((uint32_t*)&i2s_rx_buffer[I2S_BUFFER_SIZE / 2], sizeof(i2s_rx_buffer) / 2);
+#endif
+        if (active_buffer == NULL) active_buffer = &i2s_rx_buffer[I2S_BUFFER_SIZE / 2];
+        else                       dropped_block_count++;
+    }
+}
+
+// ---------------- TX (loudspeaker / I2S3) ----------------
+// RX and TX are independent DMAs with a random phase at power-up. Choosing the
+// TX half from the RX callback could write into the half the TX DMA is READING
+// (tearing), with behaviour changing at every reset.
+//
+// Instead, a TX half is refilled from TX's own callback once it has really been
+// sent. The FIFO in between adds a fixed block delay, which calibration absorbs
+// into S_hat.
+
+void HAL_I2S_TxHalfCpltCallback(I2S_HandleTypeDef *hi2s)
+{
+    if (hi2s->Instance == SPI3)
+    {
+        ANC_Cmd_OnTxHalf();                                        // time stamp
+        ANC_Fill_TX_Half(&i2s_tx_buffer[0]);
+#if ANC_CACHE_MODE >= 2
+        // Write back the half filled by the CPU so that the DMA sees it.
+        SCB_CleanDCache_by_Addr((uint32_t*)&i2s_tx_buffer[0], sizeof(i2s_tx_buffer) / 2);
+#endif
+    }
+}
+
+void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *hi2s)
+{
+    if (hi2s->Instance == SPI3)
+    {
+        ANC_Cmd_OnTxHalf();                                        // time stamp
+        ANC_Fill_TX_Half(&i2s_tx_buffer[I2S_BUFFER_SIZE / 2]);
+#if ANC_CACHE_MODE >= 2
+        SCB_CleanDCache_by_Addr((uint32_t*)&i2s_tx_buffer[I2S_BUFFER_SIZE / 2], sizeof(i2s_tx_buffer) / 2);
+#endif
     }
 }
 /* USER CODE END 4 */

@@ -1,0 +1,37 @@
+Acceptance run on the real board, 13 Nov 2026.
+Translated from the Turkish output of that day; all numbers are unchanged and the
+ST-Link serial number has been removed. The firmware used the defaults of that day
+(sec_len 192, anc_len 32, calib_dur 128000), hence 24.65 dB instead of the
+28.36 dB of the current defaults.
+
+$ st-info --probe
+  version:    V3J16      chipid: 0x483      dev-type: STM32H72x_H73x      voltage: 3266 mV
+
+$ st-flash --reset write build/anc_panel.bin 0x08000000        (st-flash 1.9.0)
+  69512 bytes written and verified
+
+$ python3 Panel/tests/test_panel.py --board /dev/ttyACM0 --board-only
+
+== Hardware mode: REAL BOARD (/dev/ttyACM0) ==
+  [PASS] the panel connects to the board  -  VER anc-panel-fw 1.0 proto=1 fs=48000 blk=32 secmax=384 ancmax=256 clk=550000000 icache=1 dcache=1 ccr0=40200
+  [PASS] after connecting the output is OFF and the engine stopped  -  out=0 arm=0 st=4
+  [PASS] the parameter table matches the board (21 parameters)
+  [PASS] send a parameter -> read it back (10 parameters, float and integer)
+  [PASS] bulk read-back (INFO) returns the values that were sent
+  [PASS] an out-of-range value is rejected
+  [PASS] an unknown parameter is rejected
+  [PASS] START is rejected while the output is off  -  ERR OUTOFF
+  [PASS] DEFAULTS is applied on the board
+  [PASS] telemetry is flowing  -  mic=-45.9 dBFS sv=0 iclip=0 oclip=0 cpu=0.7% drop=0
+  [PASS] the virtual loop starts and the output stays OFF  -  st=1 out=0
+  [PASS] while running: a live parameter applies at once, a restart parameter waits
+  [PASS] the output cannot be opened while the virtual loop runs  -  ERR BUSY
+  [PASS] EMERGENCY mute: the board confirms, output off, engine stopped  -  reply 100 ms
+  -- virtual loop on the real board: 0.67 ms budget and suppression --
+  [PASS] the block fits in the budget  -  calibration 131653 cycles = 239 us (36%); ANC 152100 cycles = 277 us (41%); budget 368640 cycles = 670 us
+  [PASS] no block dropped / no FIFO underrun  -  drop 0->0  ur 0->0  FIFO [64, 64, 64]
+  [PASS] suppression on the board equals the host simulation (24.65 dB)  -  board: 24.65 dB
+  [PASS] the audio output stayed OFF during the test
+  [PASS] S_hat can be read from the board; peak at tap 144  -  192 coefficients, value 2.27006
+
+RESULT: 19 passed, 0 failed

@@ -15,7 +15,7 @@ This repository contains three audio processing projects demonstrating:
 - **High-performance I2S audio acquisition** at 48kHz/24-bit
 - **DMA-based zero-copy buffer management** for continuous streaming
 - **FFT-based frequency analysis** with live visualization
-- **Adaptive noise cancellation** using the FxLMS algorithm
+- **Adaptive noise cancellation** with a single microphone (IMC + normalised FxLMS)
 - **Modular embedded software architecture**
 
 ---
@@ -31,8 +31,8 @@ STM32-Audio-Processing-Suite/
 ├── 02-Real-Time-FFT-Analyzer/     ✅ Complete
 │   └── Real-time spectrum analysis with ITM telemetry
 │
-└── 03-Active-Noise-Cancellation/  ⚠️ Work in Progress
-    └── Adaptive FxLMS noise cancellation with FFT frequency locking
+└── 03-Active-Noise-Cancellation/  ✅ Working (narrowband noise)
+    └── Single-microphone feedback ANC with tuning panel and measurements
 ```
 
 ---
@@ -76,42 +76,25 @@ A real-time audio spectrum analyzer that processes audio and provides frequency 
 
 ## 🚀 Project 03 — Active Noise Cancellation (ANC)
 
-A narrowband virtual feedback ANC system using the FxLMS algorithm. The system uses a **single microphone pointed at the speaker** (feedback topology — no separate reference microphone) and targets only the dominant noise frequency detected via FFT, rather than attempting broadband cancellation.
+A single-microphone feedback ANC system. The firmware learns the loudspeaker → microphone path with white noise, removes the loudspeaker's own share from the microphone signal (Internal Model Control) and cancels the remaining narrowband noise with a normalised FxLMS filter.
 
-### System Architecture
+![ANC bench](03-Active-Noise-Cancellation/docs/images/01_bench_overview.jpg)
 
-#### Topology: Narrowband Virtual Feedback
-The design uses a **virtual feedback** approach: there is only one microphone, facing the speaker. The error signal is not measured by a separate error mic but is derived from the same feedback microphone. This makes the system a single-sensor, single-channel (1×1) narrowband ANC. The FxLMS filter adapts only around the dominant frequency bin identified by the FFT stage, keeping computational load low and the adaptive filter focused.
+*Placeholder; a photo of the real setup will follow.*
 
-#### State Machine Operation
-The system runs as a cyclic state machine. On every power-on or reset, it starts from the beginning:
-
-| Step | State | Description |
-|------|-------|-------------|
-| 1 | **CALIBRATION** | Runs once on every power-on. White noise is injected into the speaker; the microphone captures the acoustic response and FxLMS estimates the secondary path S(z). Takes ~2.67s (128k samples). |
-| 2 | **FFT LOCK** | FFT analysis of incoming audio. Dominant frequency bin is identified and the narrowband filter is tuned to that target. |
-| 3 | **ACTIVE ANC** | FxLMS filter runs in real time. Anti-noise is generated and output via DAC. |
-| ↺ | **Loop** | After ACTIVE ANC, the system returns to FFT LOCK and re-analyzes the dominant frequency. Steps 2 and 3 repeat continuously until power-off. |
-| ⚡ | **Power-off / Reset** | The entire sequence restarts from CALIBRATION. The secondary path model is not stored persistently. |
-
-On power-off and restart, the full sequence begins again from **CALIBRATION**, as the secondary path model is not stored persistently.
+### Results:
+- 🔇 **17–18 dB** suppression of a 400 Hz tone with a real loudspeaker and microphone (23 Nov 2026, limited by the room noise; session notes, raw captures not archived)
+- 🎯 **24.65 dB** in the on-chip virtual loop, identical in every recorded board run and on the PC
+- ⚡ **0 lost blocks**: 39 % typical CPU load with both caches on (192/32 taps)
 
 ### Key Features:
-- 🧠 **FxLMS adaptive filter** with online secondary path modeling
-- 🎯 **Narrowband targeting** — adapts only around the FFT-detected dominant frequency
-- 🔁 **Virtual feedback topology** — single microphone, no reference mic required
-- 🔄 **Cyclic state machine**: CALIBRATION → FFT_LOCK → ACTIVE_ANC → FFT_LOCK → ...
-- 🛡️ **Safety clamping** to prevent filter coefficient divergence
-- 📡 **SWV/ITM live state reporting** — current state visible in real time via ITM ports
-- 🔧 **Modular architecture**: separate DSP, analysis, and core modules
+- 🧠 **IMC + NLMS**: no reference microphone and no FFT frequency lock needed
+- 🛡️ **Safety**: output off after power-on, calibration quality check, divergence guard, interrupt-driven emergency mute
+- 🎛️ **Browser panel**: simulation and live tuning over the ST-Link serial port
+- 🔁 **Repeatability scripts**: host, silent board test and acoustic off/on test
 
-### ⚠️ Current Status — Work in Progress
-
-Hardware testing was performed using an **STM32H723ZG NUCLEO board**, an I2S MEMS microphone, an I2S DAC module, and a **Logitech Z323 speaker** as the noise source. All state machine phases run correctly at the firmware level — secondary path calibration completes, FFT frequency locking works, and the active ANC stage executes — however, **effective noise suppression has not yet been achieved** in the physical setup.
-
-The working hypothesis is that the limitations stem from the acoustic constraints of the virtual feedback topology: with a single microphone also picking up the anti-noise output, the feedback path creates conditions that are difficult to stabilize in a real room environment without careful acoustic isolation. Secondary path estimation accuracy under these conditions may also be insufficient.
-
-Contributions, suggestions, or insights from anyone with single-microphone or virtual feedback ANC experience are very welcome.
+### Limits:
+Narrowband noise only, at the microphone position only. Frequencies next to the cancelled tone can get louder. Only tones near 400 Hz have been measured acoustically.
 
 [➡️ View Full Documentation](03-Active-Noise-Cancellation/README.md)
 
@@ -133,7 +116,7 @@ Contributions, suggestions, or insights from anyone with single-microphone or vi
 | DMA1 | Circular buffer management |
 | USB FS/HS | Virtual COM port (optional) |
 | ITM/SWV | Real-time telemetry to debugger |
-| USART3 | COM1 serial output |
+| USART3 | COM1 serial output; command and telemetry interface of Project 03 |
 
 ### External Components:
 - I2S MEMS Microphone (24-bit): INMP441, ICS-43434, SPH0645
@@ -176,13 +159,15 @@ Project → Build All  (Ctrl+B)
 Run → Debug          (F11)
 ```
 
-### 4. Enable SWV Monitoring (for Projects 02 and 03):
+### 4. Enable SWV Monitoring (for Project 02):
 ```
 Debug Configuration → Debugger → Enable Serial Wire Viewer (SWV)
 Core Clock: 550 MHz
 Window → Show View → SWV → SWV ITM Data Console
 Enable ITM Stimulus Ports 1-5
 ```
+
+Project 03 does not use SWV. It reports over the ST-Link serial port; start its panel with `python3 03-Active-Noise-Cancellation/Panel/panel.py`.
 
 ---
 
@@ -226,6 +211,6 @@ Enable ITM Stimulus Ports 1-5
 
 ---
 
-**Last Updated**: March 2026  
+**Last Updated**: December 2026  
 **Tested On**: STM32H723ZG-NUCLEO Board  
 **IDE Version**: STM32CubeIDE 1.19.0

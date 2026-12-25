@@ -1,0 +1,5 @@
+build/
+backup/
+__pycache__/
+.cache/
+Measurements/results/FAKE_*

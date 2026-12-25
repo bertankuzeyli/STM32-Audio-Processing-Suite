@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ANC Tuning Panel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232a78d6'/%3E%3Cpath d='M2 8 Q4 2 6 8 T10 8 T14 8' fill='none' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1>ANC Tuning Panel</h1>
+    <span class="sub">IMC feedback active noise cancellation · STM32H723ZG</span>
+  </div>
+  <nav class="mode" role="tablist" aria-label="Operating mode">
+    <button id="mode-sim" role="tab" aria-selected="true" class="selected">Simulation</button>
+    <button id="mode-board" role="tab" aria-selected="false">Hardware</button>
+  </nav>
+  <div class="top-right">
+    <span id="output-badge" class="badge neutral" hidden>OUTPUT OFF</span>
+    <button id="emergency" class="emergency" hidden title="Shortcut: Esc">■ MUTE OUTPUT</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- ============================ LEFT: PARAMETERS ============================ -->
+  <section class="left" aria-label="Parameters">
+    <div class="card preset-row">
+      <input id="preset-name" type="text" placeholder="preset name" aria-label="Preset file name">
+      <button id="preset-save">Save</button>
+      <select id="preset-list" aria-label="Saved presets"><option value="">Saved presets…</option></select>
+      <button id="preset-load">Load</button>
+      <button id="all-defaults" title="Reset all parameters to their defaults">↺ All</button>
+    </div>
+    <div id="param-groups"></div>
+  </section>
+
+  <!-- ============================ RIGHT ============================ -->
+  <section class="right">
+    <!-- ---------- SIMULATION ---------- -->
+    <div id="panel-sim">
+      <div class="card actions">
+        <button id="sim-run" class="primary">▶ Run simulation</button>
+        <label class="check"><input type="checkbox" id="sim-auto" checked> Run automatically on change</label>
+        <button id="sim-sweep">Frequency sweep</button>
+        <span id="sim-status" class="muted"></span>
+      </div>
+      <div class="tiles" id="sim-tiles"></div>
+      <div class="card"><h2>Safety assessment</h2><ul id="sim-warnings" class="warnings"></ul><div id="sim-estimate" class="estimate"></div></div>
+      <div class="charts">
+        <figure class="card chart"><figcaption><b>Time trace</b><span>Level (dBFS), 50 ms windows</span></figcaption><div class="legend" id="lg-time"></div><canvas id="g-time" height="230"></canvas></figure>
+        <figure class="card chart"><figcaption><b>Spectrum</b><span>Last second (dB, full-scale sine = 0)</span></figcaption><div class="legend" id="lg-spec"></div><canvas id="g-spec" height="230"></canvas></figure>
+        <figure class="card chart"><figcaption><b>Secondary path model Ŝ</b><span>Impulse response learned in calibration</span></figcaption><canvas id="g-shat" height="190"></canvas></figure>
+        <figure class="card chart"><figcaption><b>Control filter W</b><span>Final coefficients</span></figcaption><canvas id="g-w" height="190"></canvas></figure>
+        <figure class="card chart wide" id="sweep-card" hidden><figcaption><b>Frequency sweep</b><span>One run per frequency; suppression (dB)</span></figcaption><canvas id="g-sweep" height="230"></canvas><div id="sweep-table" class="table-wrap"></div></figure>
+      </div>
+    </div>
+
+    <!-- ---------- HARDWARE ---------- -->
+    <div id="panel-board" hidden>
+      <div class="card actions">
+        <select id="port-list" aria-label="Serial port"></select>
+        <button id="port-refresh" title="Scan the ports again">⟳</button>
+        <button id="connect" class="primary">Connect</button>
+        <button id="disconnect" hidden>Disconnect</button>
+        <span id="board-version" class="muted"></span>
+      </div>
+      <div class="card actions">
+        <label class="check risky"><input type="checkbox" id="ack-output"> I understand that the loudspeaker will make sound</label>
+        <button id="output-on" disabled>Output on</button>
+        <button id="output-off">Output off</button>
+        <span class="separator"></span>
+        <button id="start" class="primary" disabled title="Warm-up → calibration noise → ANC">▶ Start</button>
+        <button id="stop">■ Stop</button>
+        <button id="selftest" title="On-chip virtual acoustic loop. No sound reaches the loudspeaker.">Virtual loop test</button>
+        <button id="send-all" title="Send all values on the left to the board and read them back">Send all</button>
+      </div>
+      <div class="tiles" id="board-tiles"></div>
+      <div class="card"><h2>Safety assessment</h2><ul id="board-warnings" class="warnings"></ul><div id="board-estimate" class="estimate"></div></div>
+      <div class="charts">
+        <figure class="card chart wide"><figcaption><b>Live levels</b><span>dBFS, after gain</span></figcaption><div class="legend" id="lg-live"></div><canvas id="g-live" height="230"></canvas></figure>
+        <figure class="card chart"><figcaption><b>Ŝ (read from the board)</b><span><button id="dump-s" class="small">Read</button></span></figcaption><canvas id="g-bshat" height="190"></canvas></figure>
+        <figure class="card chart"><figcaption><b>W (read from the board)</b><span><button id="dump-w" class="small">Read</button></span></figcaption><canvas id="g-bw" height="190"></canvas></figure>
+      </div>
+      <div class="card"><h2>Board log</h2><pre id="log" class="log"></pre></div>
+    </div>
+  </section>
+</main>
+<div id="tooltip" class="tooltip" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
